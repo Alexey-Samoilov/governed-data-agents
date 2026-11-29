@@ -37,7 +37,10 @@ jobs:
           set -a; . ./.env; set +a
           PGMCP_URL=http://127.0.0.1:8765/mcp pytest -q -m integration
       - name: scripted demo inside the container
-        run: docker compose run --rm -T agents run --scripted --approvals approve
+        run: |
+          mkdir -p runs
+          docker compose run --rm -T --user "$(id -u):$(id -g)" agents run --scripted --approvals approve
+          test -f runs/*/report.md
       - name: JWT mode (per-agent tokens, forged header ignored)
         run: |
           mkdir -p keys && chmod 777 keys

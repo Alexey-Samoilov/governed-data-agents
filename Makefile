@@ -2,7 +2,8 @@
 COMPOSE      := docker compose
 COMPOSE_JWT  := docker compose -f docker-compose.yml -f docker-compose.jwt.yml
 UID_GID      := $(shell id -u):$(shell id -g)
-RUN_AGENTS   := $(COMPOSE) run --rm --user $(UID_GID) agents
+# ./runs is created first: a bind-mount source Docker creates itself is owned by root on Linux.
+RUN_AGENTS   := mkdir -p runs && $(COMPOSE) run --rm --user $(UID_GID) agents
 
 .PHONY: help env up down reset probe demo run tools apply-mart psql logs keys up-jwt probe-jwt demo-jwt test lint
 
@@ -53,7 +54,7 @@ probe-jwt:       ## access matrix with per-agent JWTs (+ forged-header check)
 	$(COMPOSE_JWT) run --rm agents probe
 
 demo-jwt:        ## scripted team run with per-agent JWTs
-	$(COMPOSE_JWT) run --rm agents run --scripted
+	mkdir -p runs && $(COMPOSE_JWT) run --rm --user $(UID_GID) agents run --scripted
 
 test:            ## unit tests (+ integration tests when the stack is up)
 	python3 -m pytest -q
