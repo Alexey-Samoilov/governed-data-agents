@@ -176,8 +176,8 @@ pytest -q                                    # unit tests; integration tests ski
 make up && set -a && . ./.env && set +a && PGMCP_URL=http://127.0.0.1:${MCP_PORT}/mcp pytest -q -m integration
 ```
 
-CI runs the unit tests, then the whole stack in Docker: the access matrix, a scripted team run, and
-JWT mode with the forged-header check.
+CI (started manually: Actions → ci → Run workflow) runs the unit tests, then the whole stack in
+Docker: the access matrix, a scripted team run, and JWT mode with the forged-header check.
 
 ## Limitations
 
