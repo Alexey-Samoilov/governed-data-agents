@@ -1,0 +1,21 @@
+# JWT mode: every agent presents its own signed token; the X-Agent-Id header is ignored.
+#   make keys && make up-jwt && make demo-jwt
+# The dev keys live in ./keys (git-ignored). In production the tokens come from your IdP
+# (Keycloak, Auth0, Entra ID ...) and PGMCP_JWKS_URL points at its JWKS endpoint.
+services:
+  mcp:
+    environment:
+      PGMCP_AUTH: jwt
+      PGMCP_JWKS_FILE: /keys/jwks.json
+      PGMCP_ISSUER: govagents-dev
+      PGMCP_AUDIENCE: pg-governance-mcp
+    volumes:
+      - ./keys/jwks.json:/keys/jwks.json:ro
+  agents:
+    environment:
+      AGENT_AUTH: jwt
+      AGENT_SIGNING_KEY: /keys/agent-signing.pem
+      AGENT_JWT_ISSUER: govagents-dev
+      AGENT_JWT_AUDIENCE: pg-governance-mcp
+    volumes:
+      - ./keys/agent-signing.pem:/keys/agent-signing.pem:ro

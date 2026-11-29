@@ -1,0 +1,49 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[dev,anthropic]"
+      - run: ruff check .
+      - run: pytest -q   # integration tests skip themselves without the stack
+
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[dev]"
+      - name: start Postgres + MCP server
+        run: |
+          make env
+          docker compose up -d --build --wait
+      - name: integration tests (access matrix + scripted team run)
+        run: |
+          set -a; . ./.env; set +a
+          PGMCP_URL=http://127.0.0.1:8765/mcp pytest -q -m integration
+      - name: scripted demo inside the container
+        run: docker compose run --rm -T agents run --scripted --approvals approve
+      - name: JWT mode (per-agent tokens, forged header ignored)
+        run: |
+          mkdir -p keys && chmod 777 keys
+          docker compose run --rm --no-deps -T -v "$PWD/keys:/app/keys" agents keys --out keys
+          docker compose -f docker-compose.yml -f docker-compose.jwt.yml up -d --wait
+          docker compose -f docker-compose.yml -f docker-compose.jwt.yml run --rm -T agents probe | tee probe.txt
+          grep -q "runs as agent_steward (the header is ignored)" probe.txt
+      - if: failure()
+        run: docker compose logs

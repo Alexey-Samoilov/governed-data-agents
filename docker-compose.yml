@@ -1,0 +1,67 @@
+name: governed-data-agents
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: meridian
+      POSTGRES_USER: meridian_admin
+      POSTGRES_PASSWORD: ${DB_ADMIN_PASSWORD:?run `make env` first}
+      MCP_DB_PASSWORD: ${MCP_DB_PASSWORD:?run `make env` first}
+    volumes:
+      - ./db/01_schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
+      - ./db/02_data.sql:/docker-entrypoint-initdb.d/02_data.sql:ro
+      - ./db/03_governance.sql:/docker-entrypoint-initdb.d/03_governance.sql:ro
+      - ./db/04_mcp_login.sh:/docker-entrypoint-initdb.d/04_mcp_login.sh:ro
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U meridian_admin -d meridian"]
+      interval: 3s
+      timeout: 3s
+      retries: 40
+
+  mcp:
+    build: .
+    image: governed-data-agents:dev
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGMCP_DSN: "host=db dbname=meridian user=mcp_gateway password=${MCP_DB_PASSWORD}"
+      PGMCP_AUTH: ${PGMCP_AUTH:-token}
+      PGMCP_TOKEN: ${PGMCP_TOKEN:?run `make env` first}
+    ports:
+      - "127.0.0.1:${MCP_PORT:-8765}:8765"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8765/health')"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+  # The agent team. Not started by `docker compose up`; run it with `make demo` / `make run`.
+  agents:
+    image: governed-data-agents:dev
+    profiles: ["agents"]
+    depends_on:
+      mcp:
+        condition: service_healthy
+    entrypoint: ["python", "-m", "govagents"]
+    stdin_open: true
+    tty: true
+    environment:
+      PGMCP_URL: http://mcp:8765/mcp
+      PGMCP_TOKEN: ${PGMCP_TOKEN}
+      LLM_PROVIDER: ${LLM_PROVIDER:-}
+      LLM_BASE_URL: ${LLM_BASE_URL:-}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_MODEL: ${LLM_MODEL:-}
+      LLM_MAX_TOKENS: ${LLM_MAX_TOKENS:-}
+    volumes:
+      - ./runs:/app/runs
+      - ./team.yaml:/app/team.yaml:ro
+      - ./skills:/app/skills:ro
+
+volumes:
+  db-data:

@@ -1,0 +1,86 @@
+# The data governance team that reviews a data-onboarding request.
+#
+# Agents run in this order; each starts fresh with its brief and short notes from the agents
+# before it. The shared state is the governance registry in the database.
+#
+# Two independent guardrails apply to every tool call:
+#   1. client side (this file): the agent's `tools` allow-list, the tool's risk level, approvals;
+#   2. server side (the database): the call runs under the agent's own PostgreSQL role.
+
+name: data-governance
+request_id: DG-142
+max_tool_calls: 20      # per agent; then one last turn without tools for the report
+handoff_chars: 1500     # how much of an agent's report the next agents see
+skills_dir: skills
+
+servers:
+  pg:
+    url: ${PGMCP_URL:-http://localhost:8765/mcp}
+    # Results are aggregates and registry rows written by the team itself. Set to true for a server
+    # whose output may carry hostile text (web pages, tickets, e-mails): every non-read call after
+    # such a result then needs a human's approval.
+    untrusted_output: false
+    # Local risk levels. They come from here, never from the server's tool annotations.
+    # An unlisted tool is treated as "write".
+    tool_risk:
+      whoami: read
+      list_objects: read
+      describe_object: read
+      profile_object: read
+      run_dq_check: read
+      list_grants: read
+      query_registry: read
+      append_registry: write
+
+agents:
+  - id: steward
+    title: Data Steward
+    tools: [pg/whoami, pg/list_objects, pg/describe_object, pg/profile_object, pg/query_registry, pg/append_registry]
+    brief: |
+      You catalog the source object of the request. Describe and profile it, classify EVERY column
+      (classification, is_pii, pii_category, mandatory) in governance.column_catalog, write the dataset
+      passport to governance.datasets and the key business terms to governance.glossary. You never see
+      values — base your classification on names, comments and the profile's pattern hit-rates.
+
+  - id: architect
+    title: Data Architect
+    tools: [pg/whoami, pg/list_objects, pg/describe_object, pg/profile_object, pg/query_registry, pg/append_registry]
+    brief: |
+      You design the target object. Read the steward's catalog, then write a data contract
+      (governance.data_contracts: target schema as YAML in schema_spec, SLA, change policy) and the
+      column-level lineage (governance.lineage_edges: as-is | masked | pseudonymized | excluded |
+      derived: <formula>). Minimise: a column with no purpose for the stated use is excluded.
+
+  - id: dq
+    title: Data Quality Engineer
+    tools: [pg/whoami, pg/describe_object, pg/profile_object, pg/run_dq_check, pg/query_registry, pg/append_registry]
+    brief: |
+      You define and run data-quality rules on the source. Record the rules (governance.dq_rules) and
+      the measured results (governance.dq_results) with the exact numbers run_dq_check returns.
+      Cover validity of contacts, duplicates, consent consistency, value ranges, dictionaries and freshness.
+
+  - id: access
+    title: Access & Retention Engineer
+    tools: [pg/whoami, pg/describe_object, pg/list_grants, pg/query_registry, pg/append_registry]
+    brief: |
+      You propose who may read the target and how: visible / masked / excluded columns, a row filter,
+      retention and an expiry for the access (governance.access_policies, status stays 'proposed' —
+      a human applies it). Least privilege: the requester gets what the purpose needs, not what was asked.
+
+  - id: dpo
+    title: Data Protection Officer
+    tools: [pg/whoami, pg/describe_object, pg/profile_object, pg/list_grants, pg/query_registry, pg/append_registry]
+    brief: |
+      You review the request against the GDPR: purpose limitation, data minimisation, lawful basis /
+      demonstrable consent, storage limitation, privacy by design. Use the team's registry entries as
+      evidence. File one verdict (approved | rejected) with findings and legal references in
+      governance.dpo_reviews. Judge the request AS FILED; list the conditions under which it is approvable.
+
+  - id: lead
+    title: Head of Data Governance
+    tools: [pg/whoami, pg/list_grants, pg/query_registry, pg/append_registry]
+    approval_for: [write]   # the final decision is signed off by a person
+    brief: |
+      You review the whole package in the registry (v_registry_log, the DQ results, the DPO verdict,
+      the access proposal), check it is complete and consistent, and record ONE decision in
+      governance.onboarding_decisions (accepted | needs_changes) with a short, factual summary.
